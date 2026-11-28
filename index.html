@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Reloj de progreso</title>
+<meta name="theme-color" content="#E6EDF0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Reloj">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#E6EDF0;--surface:#F4F8F9;--ink:#14262E;--muted:#5A6F78;--track:#C3D1D7;--accent:#1F6F78;--done:#B8432F;--line:#CBD8DD;color-scheme:light;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0F1A1F;--surface:#16252C;--ink:#E3EEF1;--muted:#8FA5AE;--track:#2B3F48;--accent:#4FC1CC;--done:#F0826B;--line:#25373F;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0F1A1F;--surface:#16252C;--ink:#E3EEF1;--muted:#8FA5AE;--track:#2B3F48;--accent:#4FC1CC;--done:#F0826B;--line:#25373F;color-scheme:dark}
+*,*::before,*::after{box-sizing:inherit}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif}
+body{min-height:100vh;display:flex;justify-content:center;padding:24px 16px}
+main{width:100%;max-width:440px;display:flex;flex-direction:column;gap:22px}
+form{display:flex;gap:8px;flex-wrap:wrap}
+input,select,button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:11px 12px;min-height:44px}
+input{width:92px}select{flex:1;min-width:110px}
+.from{flex:1 0 100%;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.95rem}.from input{flex:1;width:auto}
+button{cursor:pointer;font-weight:600}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);flex:1 0 100%}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dial{position:relative;width:100%;aspect-ratio:1}
+.dial svg{width:100%;height:100%;display:block}
+.center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+.pct{font-size:clamp(2.6rem,13vw,3.6rem);font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+.pct small{font-size:.45em;font-weight:600;color:var(--muted);margin-left:2px}
+.lbl{margin-top:6px;color:var(--muted);font-size:.95rem}
+.left{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+.left div{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 4px}
+.left b{display:block;font-size:1.5rem;font-weight:800;font-variant-numeric:tabular-nums}
+.left span{font-size:.8rem;color:var(--muted)}
+.end{text-align:center;color:var(--muted);font-size:.9rem;min-height:1.3em}
+.ctl{display:flex;gap:8px}.ctl button{flex:1}
+.done .pct{color:var(--done)}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+  <form id="f">
+    <input id="n" type="number" min="1" step="any" value="1" aria-label="Cantidad" required>
+    <select id="u" aria-label="Unidad">
+      <option value="s">segundos</option><option value="m">minutos</option><option value="h">horas</option>
+      <option value="d">días</option><option value="w">semanas</option><option value="M" selected>meses</option><option value="y">años</option>
+    </select>
+    <label class="from">Desde <input id="sd" type="datetime-local"></label>
+    <button class="primary" type="submit">Iniciar</button>
+  </form>
+
+  <section class="dial" id="dial">
+    <svg viewBox="0 0 240 240" aria-hidden="true" id="svg"></svg>
+    <div class="center">
+      <div class="pct"><span id="p">0</span><small>%</small></div>
+      <div class="lbl" id="lbl">Define un tiempo total</div>
+    </div>
+  </section>
+
+  <div class="left" id="left" hidden>
+    <div><b id="d">0</b><span>días</span></div>
+    <div><b id="h">0</b><span>horas</span></div>
+    <div><b id="mi">0</b><span>min</span></div>
+    <div><b id="s">0</b><span>seg</span></div>
+  </div>
+  <div class="end" id="end"></div>
+  <div class="ctl" id="ctl" hidden>
+    <button id="pz" type="button">Pausar</button>
+    <button id="rs" type="button">Reiniciar</button>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id),K="reloj-progreso-v1",TICKS=60,NS="http://www.w3.org/2000/svg";
+let st=null,tm=null;
+const ticks=[];
+for(let i=0;i<TICKS;i++){
+  const a=i/TICKS*2*Math.PI-Math.PI/2,major=i%5===0,r1=major?100:106,r2=116;
+  const l=document.createElementNS(NS,"line");
+  l.setAttribute("x1",120+Math.cos(a)*r1);l.setAttribute("y1",120+Math.sin(a)*r1);
+  l.setAttribute("x2",120+Math.cos(a)*r2);l.setAttribute("y2",120+Math.sin(a)*r2);
+  l.setAttribute("stroke-width",major?4:2.5);l.setAttribute("stroke-linecap","round");
+  $("svg").appendChild(l);ticks.push(l);
+}
+function paint(f){
+  ticks.forEach((l,i)=>{
+    const v=Math.max(0,Math.min(1,f*TICKS-i));
+    l.setAttribute("stroke",v>0?(f>=1?"var(--done)":"var(--accent)"):"var(--track)");
+    l.setAttribute("opacity",v>0?(0.35+0.65*v):1);
+  });
+}
+function save(){try{st?localStorage.setItem(K,JSON.stringify(st)):localStorage.removeItem(K)}catch(e){}}
+function load(){try{const r=localStorage.getItem(K);if(r)return JSON.parse(r)}catch(e){}return null}
+function endDate(start,n,u){
+  const d=new Date(start);
+  if(u==="M"||u==="y"){
+    const whole=Math.floor(n),frac=n-whole,months=u==="y"?whole*12:whole;
+    d.setMonth(d.getMonth()+months);
+    const ms=frac*(u==="y"?365.25*864e5:30.4375*864e5);
+    return d.getTime()+ms;
+  }
+  const mult={s:1e3,m:6e4,h:36e5,d:864e5,w:6048e5}[u];
+  return start+n*mult;
+}
+function tick(){
+  if(!st)return;
+  const now=st.paused||Date.now(),total=st.end-st.start;
+  const f=Math.max(0,Math.min(1,(now-st.start)/total));
+  const dec=total>=30*864e5?4:total>=864e5?3:2;
+  $("p").textContent=(f*100).toFixed(dec);
+  paint(f);
+  let rem=Math.max(0,st.end-now);
+  const d=Math.floor(rem/864e5);rem-=d*864e5;
+  const h=Math.floor(rem/36e5);rem-=h*36e5;
+  const m=Math.floor(rem/6e4);rem-=m*6e4;
+  $("d").textContent=d;$("h").textContent=h;$("mi").textContent=m;$("s").textContent=Math.floor(rem/1e3);
+  const fin=f>=1;
+  $("dial").classList.toggle("done",fin);
+  $("lbl").textContent=fin?"Tiempo cumplido":(st.paused?"En pausa":"del tiempo consumido");
+  $("pz").hidden=fin;
+  $("pz").textContent=st.paused?"Reanudar":"Pausar";
+  $("end").textContent="Termina: "+new Date(st.end).toLocaleString("es-CO",{dateStyle:"long",timeStyle:"short"});
+  if(fin&&tm){clearInterval(tm);tm=null}
+}
+function run(){
+  $("left").hidden=$("ctl").hidden=false;
+  tick();
+  if(tm)clearInterval(tm);
+  tm=setInterval(tick,250);
+}
+$("f").addEventListener("submit",e=>{
+  e.preventDefault();
+  const n=parseFloat($("n").value);
+  if(!(n>0))return;
+  const v=$("sd").value,start=v?new Date(v).getTime():Date.now();
+  st={start,end:endDate(start,n,$("u").value),paused:null};
+  save();run();
+});
+$("pz").addEventListener("click",()=>{
+  if(!st)return;
+  if(st.paused){const s=Date.now()-st.paused;st.start+=s;st.end+=s;st.paused=null}
+  else st.paused=Date.now();
+  save();tick();
+  if(!tm&&!st.paused)tm=setInterval(tick,250);
+});
+$("rs").addEventListener("click",()=>{
+  st=null;save();clearInterval(tm);tm=null;
+  $("left").hidden=$("ctl").hidden=true;
+  $("p").textContent="0";$("lbl").textContent="Define un tiempo total";$("end").textContent="";
+  $("dial").classList.remove("done");paint(0);
+});
+function today(){const t=new Date(),p=x=>String(x).padStart(2,"0");return t.getFullYear()+"-"+p(t.getMonth()+1)+"-"+p(t.getDate())+"T"+p(t.getHours())+":"+p(t.getMinutes())}
+$("sd").value=today();
+paint(0);
+st=load();if(st)run();
+if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+</script>
+</body>
+</html>
